@@ -43,6 +43,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold-bright
 .nav-link:hover, .nav-link.active { color: var(--gold-bright); }
 .nav-link.active::after { content: ""; position: absolute; height: 1px; bottom: 18px; left: 0; right: 0; background: var(--gold); }
 .account { display: flex; align-items: center; gap: 11px; min-width: 230px; justify-content: flex-end; }
+.account-open { border: 0; padding: 0; background: transparent; cursor: pointer; }
 .account-copy { display: grid; gap: 3px; text-align: right; }
 .account-name { font-size: 11px; font-weight: 700; }
 .account-level { color: #857868; font-size: 8px; letter-spacing: .16em; }
@@ -227,6 +228,37 @@ h1, h2, p { margin: 0; }
 .disclaimer { flex: 0 0 auto; text-align: center; margin-top: 10px; color: #756957; font-size: 6px; letter-spacing: .11em; }
 .toast { position: fixed; z-index: 10; left: 50%; bottom: 28px; max-width: calc(100vw - 40px); padding: 12px 18px; border: 1px solid rgba(223,197,151,.24); background: #261c16; color: #edddc0; box-shadow: 0 12px 40px rgba(0,0,0,.4); font-size: 11px; opacity: 0; transform: translate(-50%,12px); transition: .25s; pointer-events: none; }
 .toast.show { opacity: 1; transform: translate(-50%,0); }
+.auth-dialog { width: min(430px, calc(100vw - 28px)); max-width: none; padding: 30px; border: 1px solid rgba(223,197,151,.27); color: var(--ink); background: radial-gradient(ellipse at 80% 0,rgba(143,75,42,.2),transparent 50%),#1b1511; box-shadow: 0 25px 100px rgba(0,0,0,.65); }
+.auth-dialog::backdrop { background: rgba(5,4,3,.78); backdrop-filter: blur(7px); }
+.auth-close { position: absolute; top: 13px; right: 16px; border: 0; background: none; color: #a9977d; font-size: 23px; cursor: pointer; }
+.auth-kicker { display: flex; align-items: center; gap: 9px; color: var(--gold); font-size: 8px; letter-spacing: .19em; }
+.auth-dialog h2 { margin-top: 17px; font: 600 29px "Playfair Display",Georgia,serif; }
+.auth-intro { margin-top: 8px; color: #9d8e7b; font-size: 10px; line-height: 1.7; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; border-bottom: 1px solid var(--line); }
+.auth-tab { padding: 10px 5px; border: 0; border-bottom: 1px solid transparent; background: transparent; color: #928370; font-size: 10px; cursor: pointer; }
+.auth-tab.active { border-color: var(--gold); color: #edcf98; }
+.auth-form { display: grid; gap: 12px; margin-top: 17px; }
+.auth-form label { display: grid; gap: 6px; color: #b8a58a; font-size: 9px; }
+.auth-form input { width: 100%; height: 39px; padding: 0 11px; border: 1px solid rgba(223,197,151,.18); border-radius: 0; background: rgba(4,4,3,.23); color: #f4e6ce; font-size: 11px; }
+.auth-error { min-height: 14px; color: #e8a18b; font-size: 9px; }
+.auth-submit { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 13px; border: 1px solid rgba(219,187,131,.4); background: rgba(135,65,43,.18); color: #e8cc9a; font-size: 10px; cursor: pointer; }
+.auth-submit:disabled { cursor: wait; opacity: .6; }
+.auth-submit span { color: var(--gold); font-size: 14px; }
+.auth-profile { margin-top: 20px; }
+.profile-balance { display: grid; gap: 7px; padding: 15px; border: 1px solid var(--line); background: rgba(215,183,120,.04); }
+.profile-balance span { color: #948470; font-size: 7px; letter-spacing: .14em; }
+.profile-balance strong { color: var(--gold-bright); font: 600 21px "Playfair Display",serif; }
+.auth-profile p { margin: 13px 0; color: #9d8e7b; font-size: 9px; line-height: 1.7; }
+.auth-footnote { margin-top: 18px; color: #776a58; text-align: center; font-size: 6px; letter-spacing: .1em; }
+.history-dialog { width: min(570px, calc(100vw - 28px)); }
+.transaction-list { display: grid; gap: 7px; max-height: min(52vh, 430px); overflow: auto; margin-top: 17px; padding-right: 3px; }
+.transaction-row { display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; padding: 11px 12px; border: 1px solid rgba(223,197,151,.12); background: rgba(4,4,3,.19); }
+.transaction-reason { color: #ddccb0; font-size: 9px; }
+.transaction-date { color: #827765; font-size: 7px; }
+.transaction-delta { grid-column: 2; grid-row: 1; color: #d3b578; text-align: right; font: 600 12px "Playfair Display",Georgia,serif; }
+.transaction-delta.negative { color: #d29379; }
+.transaction-balance { grid-column: 1 / -1; color: #8e806e; font-size: 7px; }
+.transaction-empty { padding: 20px; color: #8f8271; text-align: center; font-size: 9px; }
 
 @media (min-width: 1500px) { .page-shell { width: min(1230px, calc(100% - 100px)); } }
 @media (max-width: 900px) {

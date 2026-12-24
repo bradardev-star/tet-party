@@ -80,6 +80,13 @@ function renderState(next) {
     $("#balance").textContent = `${money(state.balance)}Đ`;
     $("#game-balance").textContent = `${money(state.balance)}Đ`;
     $("#player-name").textContent = state.name;
+    $("#account-label").textContent = state.isAuthenticated ? "TÀI KHOẢN" : "KHÁCH";
+    $("#profile-balance").textContent = `${money(state.balance)}Đ`;
+    $("#auth-title").textContent = state.isAuthenticated ? "Tài khoản của bạn." : "Lưu lại cuộc vui.";
+    $("#auth-tabs").classList.toggle("hidden", Boolean(state.isAuthenticated));
+    $("#login-form").classList.add("hidden");
+    $("#register-form").classList.add("hidden");
+    $("#auth-profile").classList.toggle("hidden", !state.isAuthenticated);
   }
   $("#online-count").textContent = money(state.online + state.bots);
   $("#online-count-game").textContent = money(state.online + state.bots);
@@ -165,7 +172,7 @@ async function placeBet() {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ side: selectedSide, amount }),
+      body: JSON.stringify({ side: selectedSide, amount, requestId: crypto.randomUUID() }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Không thể tham gia vòng này.");
@@ -191,6 +198,70 @@ function exitGame() {
   $("#game-view").classList.add("hidden");
   $("#lobby-view").classList.remove("hidden");
   document.body.style.overflow = "";
+}
+
+function setAuthTab(tab) {
+  document.querySelectorAll(".auth-tab").forEach((button) => button.classList.toggle("active", button.dataset.authTab === tab));
+  $("#login-form").classList.toggle("hidden", tab !== "login");
+  $("#register-form").classList.toggle("hidden", tab !== "register");
+  $("#login-error").textContent = "";
+  $("#register-error").textContent = "";
+}
+
+async function submitAuth(form, mode) {
+  const submit = form.querySelector('[type="submit"]');
+  const errorNode = $(`#${mode}-error`);
+  const fields = new FormData(form);
+  const username = fields.get("username");
+  const password = fields.get("password");
+  if (mode === "register" && password !== fields.get("confirmPassword")) {
+    errorNode.textContent = "Mật khẩu nhập lại chưa khớp.";
+    return;
+  }
+  submit.disabled = true;
+  errorNode.textContent = "";
+  try {
+    const response = await fetch(`/api/auth/${mode}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không thể hoàn tất yêu cầu.");
+    renderState(data);
+    form.reset();
+    $("#auth-dialog").close();
+    showToast(mode === "register" ? "Tài khoản đã được tạo. Điểm chào mừng của bạn được giữ nguyên." : "Đăng nhập thành công.");
+  } catch (error) {
+    errorNode.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function openHistory() {
+  const dialog = $("#history-dialog");
+  const list = $("#transaction-list");
+  list.innerHTML = '<div class="transaction-empty">Đang tải lịch sử…</div>';
+  dialog.showModal();
+  try {
+    const response = await fetch("/api/transactions", { credentials: "same-origin" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không tải được lịch sử.");
+    if (!data.transactions.length) {
+      list.innerHTML = '<div class="transaction-empty">Chưa có giao dịch nào.</div>';
+      return;
+    }
+    list.innerHTML = data.transactions.map((transaction) => {
+      const delta = BigInt(transaction.delta);
+      const formattedDelta = `${delta > 0n ? "+" : ""}${money(delta)}Đ`;
+      const date = new Date(transaction.at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+      return `<article class="transaction-row"><span class="transaction-reason">${escapeHtml(transaction.reason)}</span><span class="transaction-delta ${delta < 0n ? "negative" : ""}">${formattedDelta}</span><span class="transaction-date">${escapeHtml(date)}${transaction.round ? ` · Vòng ${transaction.round}` : ""}</span><span class="transaction-balance">Số dư sau giao dịch: ${money(transaction.balanceAfter)}Đ</span></article>`;
+    }).join("");
+  } catch (error) {
+    list.innerHTML = `<div class="transaction-empty">${escapeHtml(error.message)}</div>`;
+  }
 }
 
 renderGames();
@@ -223,9 +294,43 @@ document.addEventListener("click", (event) => {
   }
   if (target.id === "place-bet") placeBet();
   if (target.id === "back-to-lobby") exitGame();
+  if (target.id === "account-open") {
+    if (state?.isAuthenticated) {
+      $("#auth-profile").classList.remove("hidden");
+      $("#auth-tabs").classList.add("hidden");
+    } else {
+      setAuthTab("login");
+    }
+    $("#auth-dialog").showModal();
+  }
+  if (target.id === "auth-close") $("#auth-dialog").close();
+  if (target.id === "history-close") $("#history-dialog").close();
+  if (target.dataset.authTab) setAuthTab(target.dataset.authTab);
+  if (target.id === "logout-button") {
+    fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }).then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Không thể đăng xuất.");
+      renderState(data);
+      $("#auth-dialog").close();
+      showToast("Đã đăng xuất.");
+    }).catch((error) => showToast(error.message));
+  }
   if (target.hasAttribute("data-scroll-games")) $("#games").scrollIntoView({ behavior: "smooth" });
   if (target.dataset.toast) showToast(target.dataset.toast);
-  if (target.dataset.view && target.dataset.view !== "lobby") showToast("Mục này sẽ khả dụng khi hệ thống tài khoản và phòng được hoàn thiện.");
+  if (target.dataset.view === "history") openHistory();
+  if (target.dataset.view === "friends") showToast("Tính năng bạn bè sẽ có sau khi hoàn thiện hệ thống phòng và lời mời.");
+});
+
+document.addEventListener("submit", (event) => {
+  if (event.target.id === "login-form" || event.target.id === "register-form") {
+    event.preventDefault();
+    submitAuth(event.target, event.target.id === "login-form" ? "login" : "register");
+  }
 });
 
 $("#custom-amount").addEventListener("input", () => {

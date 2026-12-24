@@ -10,10 +10,14 @@ Trạng thái: `[x]` hoàn thành và kiểm tra, `[~]` có nền tảng nhưng 
    - [x] Phiên chung, vòng mở 30 giây / nghỉ 30 giây, kết quả xúc xắc từ server, tổng điểm hai cửa, lịch sử và hoạt ảnh
    - [x] Đặt điểm ảo ở server, giới hạn số nguyên, hoàn/thắng/thua, chào mừng 200.000Đ
    - [x] BOT được gắn nhãn, với ngân quỹ tối thiểu 800 triệu Đ
-   - [~] SSE và tiến trình đơn; chưa có database dùng chung, authentication hoặc scale ngang
+   - [~] SSE và tiến trình đơn; cần Redis pub/sub để scale ngang
 3. **Tài khoản và dữ liệu**
-   - [~] Cookie khách `HttpOnly`/`SameSite=Strict`; điểm và lịch sử lưu JSON cục bộ
-   - [ ] Đăng nhập/đăng ký, hash mật khẩu, session revoke, PostgreSQL, giao dịch nguyên tử, idempotency key, lịch sử tài khoản
+   - [x] Đăng ký/đăng nhập, mật khẩu scrypt, cookie `HttpOnly`/`SameSite=Strict`, rate limit auth cơ bản
+   - [x] SQLite, session token lưu dạng hash, lịch sử điểm và transaction ví chống âm
+   - [x] Lượt điểm đang mở được lưu cùng debit; hoàn điểm tự động nếu server khởi động lại giữa vòng
+   - [x] Request điểm có idempotency key, kiểm tra Origin và rate limit
+   - [x] Chuyển dữ liệu người chơi/lịch sử từ `data/state.json` nếu có
+   - [ ] PostgreSQL production, thu hồi mọi phiên thiết bị, đặt lại mật khẩu, idempotency key dùng được đa instance
 4. **Phòng multiplayer**
    - [ ] Tạo/tham gia phòng, mã/link mời, quyền Host, khóa ghế, chat, reconnect, khán giả
    - [ ] Bạn bè và lời mời

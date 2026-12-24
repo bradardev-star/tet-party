@@ -7,9 +7,6 @@
     <meta name="description" content="TẾT PARTY — sảnh trò chơi Tết Việt cùng bạn bè." />
     <title>TẾT PARTY — Hội vui đầu xuân</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%238a3324'/%3E%3Cpath d='M32 10 54 32 32 54 10 32Z' fill='none' stroke='%23d9bc7a' stroke-width='3'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-size='22' fill='%23d9bc7a' font-family='Georgia'%3E春%3C/text%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.js"></script>
   </head>
@@ -27,7 +24,9 @@
         <button class="nav-link" data-view="history">Lịch sử</button>
       </nav>
       <div class="account">
-        <div class="account-copy"><span class="account-name" id="player-name">Khách</span><span class="account-level">THÀNH VIÊN</span></div>
+        <button class="account-open" id="account-open" type="button" aria-label="Tài khoản">
+          <span class="account-copy"><span class="account-name" id="player-name">Khách</span><span class="account-level" id="account-label">KHÁCH</span></span>
+        </button>
         <div class="avatar avatar-player">K</div>
         <div class="balance"><span class="coin-icon">Đ</span><strong id="balance">—</strong></div>
         <button class="icon-button settings-button" aria-label="Cài đặt" data-toast="Cài đặt âm thanh và giao diện đang được hoàn thiện.">
@@ -117,6 +116,43 @@
       </div>
       <div class="disclaimer">ĐỒNG (Đ) LÀ ĐIỂM ẢO CHỈ DÙNG ĐỂ GIẢI TRÍ. KHÔNG NẠP, RÚT, MUA BÁN HAY QUY ĐỔI THÀNH TIỀN THẬT.</div>
     </main>
+    <dialog class="auth-dialog" id="auth-dialog" aria-labelledby="auth-title">
+      <button class="auth-close" id="auth-close" type="button" aria-label="Đóng">×</button>
+      <div class="auth-kicker"><span class="eyebrow-line"></span> TẾT PARTY · TÀI KHOẢN</div>
+      <h2 id="auth-title">Lưu lại cuộc vui.</h2>
+      <p class="auth-intro">Tạo tài khoản để giữ số dư điểm và lịch sử của bạn trên thiết bị này.</p>
+      <div class="auth-tabs" id="auth-tabs">
+        <button type="button" class="auth-tab active" data-auth-tab="login">Đăng nhập</button>
+        <button type="button" class="auth-tab" data-auth-tab="register">Tạo tài khoản</button>
+      </div>
+      <form class="auth-form" id="login-form">
+        <label>Tên tài khoản<input name="username" autocomplete="username" minlength="3" maxlength="20" required /></label>
+        <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" minlength="10" maxlength="128" required /></label>
+        <div class="auth-error" id="login-error" role="status"></div>
+        <button class="auth-submit" type="submit">Đăng nhập <span>↗</span></button>
+      </form>
+      <form class="auth-form hidden" id="register-form">
+        <label>Tên tài khoản<input name="username" autocomplete="username" minlength="3" maxlength="20" pattern="[\p{L}\p{N}_-]{3,20}" required /></label>
+        <label>Mật khẩu<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required /></label>
+        <label>Nhập lại mật khẩu<input name="confirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required /></label>
+        <div class="auth-error" id="register-error" role="status"></div>
+        <button class="auth-submit" type="submit">Tạo tài khoản <span>↗</span></button>
+      </form>
+      <div class="auth-profile hidden" id="auth-profile">
+        <div class="profile-balance"><span>SỐ DƯ ĐIỂM ẢO</span><strong id="profile-balance">—</strong></div>
+        <p>Tài khoản đã đăng nhập. Số dư và lịch sử giao dịch được lưu trong database của server.</p>
+        <button class="auth-submit logout-button" id="logout-button" type="button">Đăng xuất <span>↗</span></button>
+      </div>
+      <div class="auth-footnote">ĐỒNG (Đ) LÀ ĐIỂM ẢO GIẢI TRÍ · KHÔNG CÓ GIÁ TRỊ TIỀN THẬT</div>
+    </dialog>
+    <dialog class="auth-dialog history-dialog" id="history-dialog" aria-labelledby="history-title">
+      <button class="auth-close" id="history-close" type="button" aria-label="Đóng">×</button>
+      <div class="auth-kicker"><span class="eyebrow-line"></span> TẾT PARTY · SỔ ĐIỂM</div>
+      <h2 id="history-title">Lịch sử giao dịch.</h2>
+      <p class="auth-intro">Các thay đổi điểm được ghi nhận tại máy chủ.</p>
+      <div class="transaction-list" id="transaction-list"><div class="transaction-empty">Đang tải lịch sử…</div></div>
+      <div class="auth-footnote">ĐỒNG (Đ) LÀ ĐIỂM ẢO · KHÔNG CÓ GIÁ TRỊ TIỀN THẬT</div>
+    </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>
