@@ -29,7 +29,7 @@ function renderGames() {
     <article class="game-row">
       <div class="game-art art-${game.art}" aria-hidden="true"><span class="art-glyph">${game.symbol}</span></div>
       <div class="game-copy">
-        <div class="game-titleline"><h3>${game.name}</h3>${game.live ? '<span class="tag-live">ĐANG MỞ</span>' : '<span class="tag-soon">SẮP RA MẮT</span>'}</div>
+        <div class="game-titleline"><h3>${game.name}</h3>${game.live ? '<span class="tag-live">ĐANG MỞ</span>' : '<span class="tag-soon">LUẬT CƠ BẢN</span>'}</div>
         <p>${game.desc}</p>
       </div>
       <div class="game-stats"><strong>${game.players}</strong><span>${index === 5 && state ? `${state.online + state.bots} người trong sảnh` : game.rooms}</span></div>
@@ -313,16 +313,28 @@ function renderRoom(room) {
       <span class="room-member-meta"><strong>${escapeHtml(member.name)}</strong><small>${member.id === room.hostId ? "HOST" : member.ready ? "SẴN SÀNG" : "ĐANG CHỜ"}${member.isBot ? " · BOT" : ""}</small></span>
     </div>`).join("") + Array.from({ length: Math.max(0, room.limits.min - room.players.length) }, () => '<div class="room-member"><span class="avatar">·</span><span class="room-member-meta"><strong>Ghế trống</strong><small>ĐANG CHỜ NGƯỜI CHƠI</small></span></div>').join("");
   const own = room.players.find((member) => member.id === state?.playerId);
+  const isSpectator = !own && room.spectators?.some((spectator) => spectator.id === state?.playerId);
   const controls = [];
   if (room.status === "waiting") {
     if (room.hostId !== state?.playerId) controls.push(`<button data-room-ready="${own?.ready ? "false" : "true"}">${own?.ready ? "Bỏ sẵn sàng" : "Sẵn sàng"}</button>`);
     if (room.hostId === state?.playerId) {
       const canStart = room.players.length >= room.limits.min && room.players.every((member) => member.ready);
       controls.push(`<button data-room-start ${canStart ? "" : "disabled"}>Bắt đầu ván</button>`);
+      controls.push('<button data-room-add-bot>Thêm BOT</button>');
     }
-    controls.push('<button class="room-leave" data-room-leave>Rời phòng</button>');
+    if (own) controls.push('<button class="room-leave" data-room-leave>Rời phòng</button>');
+  } else if (room.status === "playing" && !own && !isSpectator) {
+    controls.push('<button data-room-spectate>Xem với tư cách khán giả</button>');
+  } else if (isSpectator) {
+    controls.push('<button class="room-leave" data-room-spectate>Đang xem · xem lại</button>');
   }
   $("#room-controls").innerHTML = controls.join("");
+  $("#room-chat-list").innerHTML = (room.chat ?? []).map((message) => `
+    <div class="room-chat-message ${message.isBot ? "bot-message" : ""}">
+      <strong>${escapeHtml(message.name)}</strong><span>${escapeHtml(message.message)}</span>
+    </div>`).join("");
+  const chatList = $("#room-chat-list");
+  chatList.scrollTop = chatList.scrollHeight;
   $("#room-game-ui").classList.toggle("hidden", room.status === "waiting");
   if (room.gameState) renderRoomGame(room);
 }
@@ -363,7 +375,39 @@ async function roomCommand(operation, body = {}) {
       currentRoom = data.room;
       renderRoom(currentRoom);
     }
+
     if (operation === "leave") $("#room-dialog").close();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function addRoomBot() {
+  if (!currentRoom) return;
+  try {
+    const response = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.code)}/bot`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Origin: location.origin },
+      body: "{}",
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không lấy được danh sách BOT.");
+    const available = data.bots.find((bot) => !currentRoom.players.some((member) => member.id === bot.id));
+    if (!available) {
+      showToast("Phòng đã dùng hết BOT có sẵn.");
+      return;
+    }
+    const added = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.code)}/bot`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Origin: location.origin },
+      body: JSON.stringify({ botId: available.id }),
+    });
+    const addedData = await added.json();
+    if (!added.ok) throw new Error(addedData.error || "Không thêm được BOT.");
+    currentRoom = addedData.room;
+    renderRoom(currentRoom);
   } catch (error) {
     showToast(error.message);
   }
@@ -500,6 +544,8 @@ document.addEventListener("click", (event) => {
   if (target.dataset.roomReady) roomCommand("ready", { ready: target.dataset.roomReady === "true" });
   if (target.hasAttribute("data-room-start")) roomCommand("start");
   if (target.hasAttribute("data-room-leave")) roomCommand("leave");
+  if (target.hasAttribute("data-room-add-bot")) addRoomBot();
+  if (target.hasAttribute("data-room-spectate")) roomCommand("spectate");
   if (target.dataset.card !== undefined) {
     const index = Number(target.dataset.card);
     if (selectedCards.has(index)) selectedCards.delete(index);
@@ -571,6 +617,24 @@ document.addEventListener("submit", (event) => {
     event.preventDefault();
     const code = new FormData(event.target).get("code");
     enterRoom(String(code).toUpperCase());
+  }
+  if (event.target.id === "room-chat-form") {
+    event.preventDefault();
+    if (!currentRoom) return;
+    const form = new FormData(event.target);
+    const message = form.get("message");
+    fetch(`/api/rooms/${encodeURIComponent(currentRoom.code)}/chat`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    }).then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Không gửi được tin nhắn.");
+      currentRoom = data.room;
+      event.target.reset();
+      renderRoom(currentRoom);
+    }).catch((error) => showToast(error.message));
   }
 });
 

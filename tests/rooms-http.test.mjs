@@ -87,6 +87,13 @@ test("room state is member-only and only the host can start after readiness", as
   const started = await request(host, `/api/rooms/${code}/start`, "POST", {});
   assert.equal(started.response.status, 200);
   assert.equal(started.data.room.status, "playing");
+  const spectator = await createGuest();
+  const spectatorJoin = await request(spectator, `/api/rooms/${code}/join`, "POST", {});
+  assert.equal(spectatorJoin.response.status, 200);
+  assert.equal(spectatorJoin.data.spectator, true);
+  const spectatorChat = await request(spectator, `/api/rooms/${code}/chat`, "POST", { message: "chúc vui" });
+  assert.equal(spectatorChat.response.status, 200);
+  assert.equal(spectatorChat.data.room.chat.at(-1).message, "chúc vui");
   const hostPrediction = await request(host, `/api/rooms/${code}/action`, "POST", { type: "predict", animal: "bầu" });
   assert.equal(hostPrediction.response.status, 200);
   assert.equal("predictions" in hostPrediction.data.room.gameState, false);

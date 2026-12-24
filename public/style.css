@@ -428,3 +428,13 @@ h1, h2, p { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.room-chat { display: grid; gap: 8px; width: 100%; margin-top: 14px; }
+.room-chat-list { max-height: 150px; overflow-y: auto; display: grid; gap: 6px; padding: 8px; border: 1px solid rgba(216, 192, 146, .14); background: rgba(8, 7, 6, .42); }
+.room-chat-message { display: grid; grid-template-columns: 90px 1fr; gap: 8px; font-size: 12px; line-height: 1.35; }
+.room-chat-message strong { color: #d8bc82; }
+.room-chat-message span { color: #f2eadb; overflow-wrap: anywhere; }
+.room-chat-message.bot-message strong { color: #8fc997; }
+.room-chat-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.room-chat-form input { min-width: 0; border: 1px solid rgba(216, 192, 146, .18); background: #17110e; color: #f7f0df; padding: 10px 12px; }
+.room-chat-form button { border: 0; background: #d8bc82; color: #1a120d; font-weight: 800; padding: 10px 14px; }

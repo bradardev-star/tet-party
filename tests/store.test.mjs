@@ -150,6 +150,28 @@ test("room seats are atomic, limited, host-controlled and ready-gated", () => {
   }
 });
 
+test("room bots, spectators and chat are persisted", () => {
+   const store = createStore();
+   try {
+     for (const id of ["host", "bot-1", "viewer"]) {
+       store.addPlayer({ id, name: id, short: id[0].toUpperCase(), balance: 800_000_000n, isBot: id === "bot-1" });
+     }
+     const room = store.createRoom({
+       id: "room-chat", code: "CHAT23", game: "baucua", title: "Room chat", hostId: "host", visibility: "public",
+     });
+     assert.equal(store.addRoomBot(room.id, "bot-1").room.players.length, 2);
+     assert.equal(store.roomSpectator(room.id, "viewer"), null);
+     store.addRoomSpectator(room.id, "viewer");
+     assert.equal(store.roomSpectator(room.id, "viewer").player_id, "viewer");
+     assert.equal(store.addRoomChat(room.id, "viewer", "xin chào").error, undefined);
+     assert.equal(store.roomChat(room.id)[0].message, "xin chào");
+     assert.match(store.removeRoomBot(room.id, "viewer", "bot-1").error, /Host/);
+     assert.equal(store.removeRoomBot(room.id, "host", "bot-1").room.players.length, 1);
+   } finally {
+     store.close();
+  }
+});
+
 test("username and password validation reject invalid inputs", () => {
   assert.equal(normalizeUsername(" Người_Chơi "), "người_chơi");
   assert.equal(normalizeUsername("NGƯỜI_CHƠI"), "người_chơi");

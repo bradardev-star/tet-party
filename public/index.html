@@ -179,6 +179,13 @@
       <div class="room-members" id="room-members"></div>
       <div class="room-controls" id="room-controls"></div>
       <section class="room-game-ui hidden" id="room-game-ui"></section>
+      <section class="room-chat" aria-label="Chat phòng">
+        <div class="room-chat-list" id="room-chat-list"></div>
+        <form class="room-chat-form" id="room-chat-form">
+          <input name="message" maxlength="240" placeholder="Gửi tin nhắn trong phòng…" aria-label="Tin nhắn" required />
+          <button type="submit">Gửi</button>
+        </form>
+      </section>
     </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>

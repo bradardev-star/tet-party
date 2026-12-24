@@ -26,6 +26,8 @@ npm run dev
 - Màn hình chơi toàn khung, bàn xúc xắc CSS 3D, hiệu ứng mở chén, lịch sử, tổng điểm hai cửa, tùy chọn giảm chuyển động và bố cục mobile.
 - Tạo phòng công khai/riêng tư, vào bằng mã, danh sách phòng, ghế có giới hạn, sẵn sàng, quyền Host và cập nhật phòng qua SSE; trạng thái phòng/ván được lưu trong SQLite.
 - Có engine và giao diện cơ bản cho Tiến lên, Xì dách, Bầu cua, Lô tô và Ma sói; dữ liệu bài, vé, dự đoán và vai trò được lọc theo người xem ở máy chủ.
+- Host có thể thêm/xóa BOT trong phòng; BOT chủ động hành động theo timer server cho các ván phòng.
+- Người chơi có thể tham gia ván đang diễn ra với tư cách khán giả, xem trạng thái và chat trong phòng; SSE vẫn giữ snapshot riêng theo người xem.
 
 **Đồng là điểm ảo trong trò chơi, không nạp/rút, mua bán, chuyển nhượng hay quy đổi tiền thật.** Không có thanh toán hoặc phần thưởng tiền thật.
 

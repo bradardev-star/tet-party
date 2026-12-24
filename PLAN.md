@@ -19,8 +19,9 @@ Trạng thái: `[x]` hoàn thành và kiểm tra, `[~]` có nền tảng nhưng 
    - [x] Chuyển dữ liệu người chơi/lịch sử từ `data/state.json` nếu có
    - [ ] PostgreSQL production, thu hồi mọi phiên thiết bị, đặt lại mật khẩu, idempotency key dùng được đa instance
 4. **Phòng multiplayer**
-   - [~] Tạo/tham gia phòng công khai hoặc bằng mã, quyền Host, ghế giới hạn, sẵn sàng, SSE và lưu trạng thái SQLite trên một tiến trình
-   - [ ] Link mời, chat, reconnect sau khi rời, khán giả và tham gia giữa trận
+   - [x] Tạo/tham gia phòng công khai hoặc bằng mã, quyền Host, ghế giới hạn, sẵn sàng, SSE và lưu trạng thái SQLite trên một tiến trình
+   - [x] Khán giả tham gia giữa trận, reconnect SSE và chat phòng
+   - [~] Link mời bằng mã, reconnect ứng dụng sau đóng tab và quản lý danh sách bạn bè
    - [ ] Bạn bè và lời mời
 5. **Năm game phòng**
    - [~] Tiến lên miền Nam (4 người): chia bài, lượt, bộ bài cơ bản; cần hoàn thiện/đối soát các biến thể luật

@@ -137,6 +137,8 @@ function roomSnapshot(room, playerId) {
     version: room.gameVersion,
     visibility: room.visibility,
     players: room.players,
+    spectators: store.roomSpectators(room.id),
+    chat: store.roomChat(room.id),
     limits: ROOM_GAMES[room.game],
     gameState: room.gameState ? publicGameState(room.gameState, playerId) : null,
   };
@@ -187,6 +189,92 @@ function phaseChange(next) {
     scheduleBots();
   }
   broadcast();
+}
+
+const roomTimers = new Map();
+
+function setRoomTimer(roomId, delayMs) {
+  roomTimers.set(roomId, Date.now() + delayMs);
+}
+
+function updatePlayingRoom(room, gameState, status = "playing") {
+  if (store.updateRoomGame(room.id, "playing", room.gameVersion, gameState, status)) broadcastRoom(room.id);
+}
+
+function applyRoomBotTurns() {
+  for (const room of store.listPlayingRooms()) {
+    if (!room.gameState) continue;
+    const state = room.gameState;
+    const due = roomTimers.get(room.id);
+    if (due && Date.now() < due) continue;
+    try {
+      if (state.game === "xidach" && state.phase === "playing") {
+        for (const member of room.players) {
+          if (member.isBot && !state.stood.includes(member.id)) applyGameAction(state, member.id, { type: "stand" });
+        }
+        updatePlayingRoom(room, state, state.phase === "finished" ? "finished" : "playing");
+      } else if (state.game === "tienlen" && state.phase === "playing") {
+        const member = room.players.find((entry) => entry.id === state.currentPlayer);
+        if (member?.isBot) {
+          const hand = state.hands[state.currentPlayer];
+          if (hand.length) applyGameAction(state, state.currentPlayer, { type: "play", cards: [hand[0]] });
+          else applyGameAction(state, state.currentPlayer, { type: "pass" });
+          updatePlayingRoom(room, state, state.phase === "finished" ? "finished" : "playing");
+        }
+      } else if (state.game === "baucua") {
+        if (state.phase === "betting") {
+          const animals = ["bầu", "cua", "tôm", "cá", "gà", "nai"];
+          for (const member of room.players) {
+            if (!state.predictions[member.id]) applyGameAction(state, member.id, { type: "predict", animal: animals[randomInt(animals.length)] });
+          }
+          applyGameAction(state, state.players[0], { type: "roll" });
+          updatePlayingRoom(room, state, "playing");
+        } else if (state.phase === "revealed") {
+          applyGameAction(state, state.players[0], { type: "next" });
+          updatePlayingRoom(room, state, "playing");
+        }
+      } else if (state.game === "loto" && state.phase === "calling") {
+        applyGameAction(state, state.players[0], { type: "call" });
+        for (const member of room.players) {
+          if (member.isBot) {
+            try { applyGameAction(state, member.id, { type: "claim" }); } catch {}
+          }
+        }
+        updatePlayingRoom(room, state, state.phase === "finished" ? "finished" : "playing");
+      } else if (state.game === "masoi") {
+        const alive = state.players.filter((id) => state.alive[id]);
+        const moderator = alive[0];
+        if (!moderator) continue;
+        if (state.phase === "night") {
+          for (const member of room.players) {
+            if (!member.isBot || !state.alive[member.id]) continue;
+            const role = state.roles[member.id];
+            const target = alive.find((id) => id !== member.id && (role !== "wolf" || state.roles[id] !== "wolf"));
+            if (!target) continue;
+            try {
+              if (role === "wolf") applyGameAction(state, member.id, { type: "kill", target });
+              if (role === "seer") applyGameAction(state, member.id, { type: "inspect", target });
+              if (role === "guard") applyGameAction(state, member.id, { type: "protect", target });
+              if (role === "witch") applyGameAction(state, member.id, { type: "poison", target });
+            } catch {}
+          }
+          applyGameAction(state, moderator, { type: "resolveNight" });
+          updatePlayingRoom(room, state, state.phase === "finished" ? "finished" : "playing");
+        } else if (state.phase === "day") {
+          for (const member of room.players) {
+            if (!member.isBot || !state.alive[member.id]) continue;
+            const target = alive.find((id) => id !== member.id);
+            if (target) {
+              try { applyGameAction(state, member.id, { type: "vote", target }); } catch {}
+            }
+          }
+          applyGameAction(state, moderator, { type: "resolveVote" });
+          updatePlayingRoom(room, state, state.phase === "finished" ? "finished" : "playing");
+        }
+      }
+    } catch {}
+    setRoomTimer(room.id, 20_000);
+  }
 }
 
 function finishRound() {
@@ -318,17 +406,17 @@ const server = createServer(async (req, res) => {
         throw error;
       }
     }
-    const roomPath = url.pathname.match(/^\/api\/rooms\/([A-HJ-NP-Z2-9]{6})(?:\/(join|ready|leave|start|action|events))?$/i);
+    const roomPath = url.pathname.match(/^\/api\/rooms\/([A-HJ-NP-Z2-9]{6})(?:\/(join|ready|leave|start|action|events|spectate|bot|chat))?$/i);
     if (roomPath) {
       const [, rawCode, operation] = roomPath;
       const room = store.roomByCode(rawCode);
       if (!room) return send(res, 404, { error: "Không tìm thấy phòng." });
       if (req.method === "GET" && !operation) {
-        if (!store.roomForPlayer(room.id, player.id)) return send(res, 403, { error: "Bạn cần tham gia phòng để xem trạng thái ván." });
+        if (!store.roomForPlayer(room.id, player.id) && !store.roomSpectator(room.id, player.id)) return send(res, 403, { error: "Bạn cần tham gia phòng để xem trạng thái ván." });
         return send(res, 200, { room: roomSnapshot(room, player.id) });
       }
       if (req.method === "GET" && operation === "events") {
-        if (!store.roomForPlayer(room.id, player.id)) return send(res, 403, { error: "Bạn chưa tham gia phòng." });
+        if (!store.roomForPlayer(room.id, player.id) && !store.roomSpectator(room.id, player.id)) return send(res, 403, { error: "Bạn chưa tham gia phòng." });
         res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
         res.write(`event: room\ndata: ${JSON.stringify(roomSnapshot(room, player.id))}\n\n`);
         if (!roomClients.has(room.id)) roomClients.set(room.id, new Map());
@@ -345,10 +433,41 @@ const server = createServer(async (req, res) => {
       if (req.method !== "POST" || !operation) return send(res, 405, { error: "Phương thức không hỗ trợ." });
       if (!validateOrigin(req)) return send(res, 403, { error: "Nguồn gửi yêu cầu không hợp lệ." });
       if (operation === "join") {
+        if (room.status !== "waiting") {
+          const spectatorRoom = store.addRoomSpectator(room.id, player.id);
+          broadcastRoom(room.id);
+          return send(res, 200, { room: roomSnapshot(spectatorRoom, player.id), playerId: player.id, spectator: true });
+        }
         const result = store.joinRoom(room.id, player.id);
         if (result.error) return send(res, 409, { error: result.error });
         broadcastRoom(room.id);
         return send(res, 200, { room: roomSnapshot(result.room, player.id), playerId: player.id });
+      }
+      if (operation === "spectate") {
+        const spectatorRoom = store.addRoomSpectator(room.id, player.id);
+        broadcastRoom(room.id);
+        return send(res, 200, { room: roomSnapshot(spectatorRoom, player.id), playerId: player.id, spectator: true });
+      }
+      if (operation === "bot") {
+        if (room.host_id !== player.id) return send(res, 403, { error: "Chỉ Host mới được quản lý BOT." });
+        const body = await readBody(req);
+        if (typeof body.botId === "string") {
+          const result = body.remove
+            ? store.removeRoomBot(room.id, player.id, body.botId)
+            : store.addRoomBot(room.id, body.botId);
+          if (result.error) return send(res, 409, { error: result.error });
+          broadcastRoom(room.id);
+          return send(res, 200, { room: roomSnapshot(result.room, player.id), playerId: player.id });
+        }
+        const available = store.listBots();
+        return send(res, 200, { bots: available.map((bot) => ({ id: bot.id, name: bot.name, short: bot.short, balance: bot.balance.toString(), isBot: bot.is_bot })) });
+      }
+      if (operation === "chat") {
+        const body = await readBody(req);
+        const result = store.addRoomChat(room.id, player.id, body.message);
+        if (result.error) return send(res, 400, { error: result.error });
+        broadcastRoom(room.id);
+        return send(res, 200, { room: roomSnapshot(store.roomById(room.id), player.id), playerId: player.id });
       }
       if (!store.roomForPlayer(room.id, player.id)) return send(res, 403, { error: "Bạn chưa tham gia phòng." });
       if (operation === "ready") {
@@ -374,6 +493,7 @@ const server = createServer(async (req, res) => {
         }
         const result = store.startRoom(room.id, player.id, gameState);
         if (result.error) return send(res, 409, { error: result.error });
+        setRoomTimer(room.id, 20_000);
         broadcastRoom(room.id);
         return send(res, 200, { room: roomSnapshot(result.room, player.id), playerId: player.id });
       }
@@ -492,6 +612,7 @@ setInterval(() => {
   if (Date.now() >= phaseEndsAt) phaseChange(phase === "open" ? "break" : "open");
 }, 250);
 scheduleBots();
+setInterval(applyRoomBotTurns, 1_000);
 
 const port = Number(process.env.PORT) || 3000;
 server.listen(port, "0.0.0.0", () => console.log(`TẾT PARTY đang chạy tại http://localhost:${port}`));
