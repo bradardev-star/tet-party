@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hashSession, normalizeUsername, Store, validPassword } from "../src/store.mjs";
+import { createGameState } from "../src/room-games.mjs";
 
 function createStore() {
   return new Store(":memory:");
@@ -119,6 +120,31 @@ test("legacy player balances and transaction snapshots migrate consistently", ()
     assert.deepEqual(store.transactionsFor("legacy-player").map((transaction) => transaction.balanceAfter), ["250000", "200000"]);
     assert.equal(store.transactionsFor("legacy-player").length, 2);
     assert.equal(store.recentRounds()[0].round, 3);
+  } finally {
+    store.close();
+  }
+});
+
+test("room seats are atomic, limited, host-controlled and ready-gated", () => {
+  const store = createStore();
+  try {
+    for (const id of ["host", "p1", "p2", "p3", "extra"]) {
+      store.addPlayer({ id, name: id, short: id[0].toUpperCase(), balance: 200_000n });
+    }
+    const room = store.createRoom({
+      id: "room-1", code: "ABC234", game: "tienlen", title: "Bàn bạn bè", hostId: "host", visibility: "public",
+    });
+    assert.equal(room.host_id, "host");
+    assert.equal(store.joinRoom(room.id, "p1").room.players.length, 2);
+    assert.equal(store.joinRoom(room.id, "p2").room.players.length, 3);
+    assert.equal(store.joinRoom(room.id, "p3").room.players.length, 4);
+    assert.match(store.joinRoom(room.id, "extra").error, /đủ người/);
+    assert.match(store.startRoom(room.id, "p1", {}).error, /Host/);
+    for (const id of ["p1", "p2", "p3"]) assert.equal(store.setRoomReady(room.id, id, true).room.players.find((p) => p.id === id).ready, true);
+    const started = store.startRoom(room.id, "host", createGameState("tienlen", ["host", "p1", "p2", "p3"], () => 0));
+    assert.equal(started.room.status, "playing");
+    assert.equal(started.room.gameVersion, 1);
+    assert.deepEqual(store.listRooms("tienlen"), []);
   } finally {
     store.close();
   }

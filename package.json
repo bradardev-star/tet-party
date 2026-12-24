@@ -10,6 +10,6 @@
     "dev": "node --watch server.mjs",
     "start": "node server.mjs",
     "test": "node --test",
-    "typecheck": "node --check server.mjs && node --check src/store.mjs && node --check public/app.js"
+    "typecheck": "node --check server.mjs && node --check src/store.mjs && node --check src/room-games.mjs && node --check public/app.js"
   }
 }

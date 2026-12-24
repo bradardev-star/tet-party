@@ -4,6 +4,7 @@ import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, randomInt } from "node:crypto";
 import { BET_MAX, BET_MIN, diceOutcome, parseBetAmount } from "./src/game.mjs";
+import { applyGameAction, createGameState, publicGameState, ROOM_GAMES } from "./src/room-games.mjs";
 import { hashSession, normalizeUsername, Store, validPassword } from "./src/store.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -17,6 +18,7 @@ const ROUND_BREAK_MS = 30_000;
 const BOT_MIN_BALANCE = 800_000_000n;
 const MAX_BODY_BYTES = 2_048;
 const clients = new Set();
+const roomClients = new Map();
 const requestTimes = new Map();
 let roundNumber;
 let phase = "open";
@@ -124,9 +126,45 @@ function snapshot() {
   };
 }
 
+function roomSnapshot(room, playerId) {
+  return {
+    id: room.id,
+    code: room.code,
+    game: room.game,
+    title: room.title,
+    hostId: room.host_id,
+    status: room.status,
+    version: room.gameVersion,
+    visibility: room.visibility,
+    players: room.players,
+    limits: ROOM_GAMES[room.game],
+    gameState: room.gameState ? publicGameState(room.gameState, playerId) : null,
+  };
+}
+
 function send(res, status, data, headers = {}) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
   res.end(JSON.stringify(data));
+}
+
+function broadcastRoom(roomId) {
+  const room = store.roomById(roomId);
+  if (!room) {
+    const oldClients = roomClients.get(roomId);
+    if (oldClients) {
+      for (const client of oldClients) client.end();
+      roomClients.delete(roomId);
+    }
+    return;
+  }
+  const subscriptions = roomClients.get(roomId);
+  if (!subscriptions) return;
+  for (const [res, playerId] of subscriptions) {
+    if (!res.write(`event: room\ndata: ${JSON.stringify(roomSnapshot(room, playerId))}\n\n`)) {
+      subscriptions.delete(res);
+      res.end();
+    }
+  }
 }
 
 function broadcast() {
@@ -240,6 +278,7 @@ const server = createServer(async (req, res) => {
       const state = snapshot();
       state.balance = player.balance.toString();
       state.name = player.name;
+      state.playerId = player.id;
       state.username = store.usernameForPlayer(player.id);
       state.isAuthenticated = Boolean(state.username);
       state.myBets = roundBets.filter((bet) => bet.player.id === player.id).map((bet) => ({ side: bet.side, amount: bet.amount.toString() }));
@@ -247,6 +286,111 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/transactions") {
       return send(res, 200, { transactions: store.transactionsFor(player.id) });
+    }
+    if (req.method === "GET" && url.pathname === "/api/rooms") {
+      const game = url.searchParams.get("game");
+      if (!game || !ROOM_GAMES[game]) return send(res, 400, { error: "Trò chơi phòng không hợp lệ." });
+      return send(res, 200, { rooms: store.listRooms(game) });
+    }
+    if (req.method === "POST" && url.pathname === "/api/rooms") {
+      if (!validateOrigin(req)) return send(res, 403, { error: "Nguồn gửi yêu cầu không hợp lệ." });
+      if (isRateLimited(`rooms:${player.id}`, 5, 60_000)) return send(res, 429, { error: "Bạn tạo phòng quá nhanh." });
+      const body = await readBody(req);
+      const game = body.game;
+      if (!ROOM_GAMES[game]) return send(res, 400, { error: "Trò chơi phòng không hợp lệ." });
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 32) : "";
+      const visibility = body.visibility === "private" ? "private" : "public";
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
+      try {
+        const room = store.createRoom({
+          id: makeId(),
+          code,
+          game,
+          title: title || `${ROOM_GAMES[game].label} của ${player.name}`,
+          hostId: player.id,
+          visibility,
+        });
+        broadcastRoom(room.id);
+        return send(res, 201, { room: roomSnapshot(room, player.id), playerId: player.id });
+      } catch (error) {
+        if (String(error.message).includes("UNIQUE constraint failed: game_rooms.code")) return send(res, 503, { error: "Không tạo được mã phòng. Vui lòng thử lại." });
+        throw error;
+      }
+    }
+    const roomPath = url.pathname.match(/^\/api\/rooms\/([A-HJ-NP-Z2-9]{6})(?:\/(join|ready|leave|start|action|events))?$/i);
+    if (roomPath) {
+      const [, rawCode, operation] = roomPath;
+      const room = store.roomByCode(rawCode);
+      if (!room) return send(res, 404, { error: "Không tìm thấy phòng." });
+      if (req.method === "GET" && !operation) {
+        if (!store.roomForPlayer(room.id, player.id)) return send(res, 403, { error: "Bạn cần tham gia phòng để xem trạng thái ván." });
+        return send(res, 200, { room: roomSnapshot(room, player.id) });
+      }
+      if (req.method === "GET" && operation === "events") {
+        if (!store.roomForPlayer(room.id, player.id)) return send(res, 403, { error: "Bạn chưa tham gia phòng." });
+        res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+        res.write(`event: room\ndata: ${JSON.stringify(roomSnapshot(room, player.id))}\n\n`);
+        if (!roomClients.has(room.id)) roomClients.set(room.id, new Map());
+        roomClients.get(room.id).set(res, player.id);
+        const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), 20_000);
+        req.on("close", () => {
+          clearInterval(heartbeat);
+          const subscriptions = roomClients.get(room.id);
+          subscriptions?.delete(res);
+          if (!subscriptions?.size) roomClients.delete(room.id);
+        });
+        return;
+      }
+      if (req.method !== "POST" || !operation) return send(res, 405, { error: "Phương thức không hỗ trợ." });
+      if (!validateOrigin(req)) return send(res, 403, { error: "Nguồn gửi yêu cầu không hợp lệ." });
+      if (operation === "join") {
+        const result = store.joinRoom(room.id, player.id);
+        if (result.error) return send(res, 409, { error: result.error });
+        broadcastRoom(room.id);
+        return send(res, 200, { room: roomSnapshot(result.room, player.id), playerId: player.id });
+      }
+      if (!store.roomForPlayer(room.id, player.id)) return send(res, 403, { error: "Bạn chưa tham gia phòng." });
+      if (operation === "ready") {
+        const body = await readBody(req);
+        const result = store.setRoomReady(room.id, player.id, body.ready !== false);
+        if (result.error) return send(res, 409, { error: result.error });
+        broadcastRoom(room.id);
+        return send(res, 200, { room: roomSnapshot(result.room, player.id), playerId: player.id });
+      }
+      if (operation === "leave") {
+        const result = store.leaveRoom(room.id, player.id);
+        if (result.error) return send(res, 409, { error: result.error });
+        broadcastRoom(room.id);
+        return send(res, 200, { left: true });
+      }
+      if (operation === "start") {
+        const gamePlayers = room.players.map((member) => member.id);
+        let gameState;
+        try {
+          gameState = createGameState(room.game, gamePlayers);
+        } catch (error) {
+          return send(res, 409, { error: error.message });
+        }
+        const result = store.startRoom(room.id, player.id, gameState);
+        if (result.error) return send(res, 409, { error: result.error });
+        broadcastRoom(room.id);
+        return send(res, 200, { room: roomSnapshot(result.room, player.id), playerId: player.id });
+      }
+      if (operation === "action") {
+        const body = await readBody(req);
+        if (!room.gameState || room.status !== "playing") return send(res, 409, { error: "Ván chưa bắt đầu." });
+        try {
+          const nextState = applyGameAction(room.gameState, player.id, body);
+          const nextStatus = nextState.phase === "finished" ? "finished" : "playing";
+          if (!store.updateRoomGame(room.id, "playing", room.gameVersion, nextState, nextStatus)) return send(res, 409, { error: "Ván đã thay đổi. Tải lại trạng thái phòng." });
+          broadcastRoom(room.id);
+          const updatedRoom = store.roomById(room.id);
+          return send(res, 200, { room: roomSnapshot(updatedRoom, player.id), playerId: player.id });
+        } catch (error) {
+          return send(res, 400, { error: error.message });
+        }
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/events") {
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
@@ -297,7 +441,7 @@ const server = createServer(async (req, res) => {
       if (!await store.register(player.id, username, body.password)) return send(res, 409, { error: "Tên tài khoản đã được sử dụng." });
       player = store.getPlayer(player.id);
       const state = snapshot();
-      return send(res, 201, { ...state, balance: player.balance.toString(), name: player.name, username, isAuthenticated: true });
+      return send(res, 201, { ...state, balance: player.balance.toString(), name: player.name, playerId: player.id, username, isAuthenticated: true });
     }
     if (req.method === "POST" && url.pathname === "/api/auth/login") {
       if (!validateOrigin(req)) return send(res, 403, { error: "Nguồn gửi yêu cầu không hợp lệ." });
@@ -317,7 +461,7 @@ const server = createServer(async (req, res) => {
       store.rotateSession(session.tokenHash, hashSession(nextToken), account.id);
       player = store.getPlayer(account.id);
       const state = snapshot();
-      return send(res, 200, { ...state, balance: player.balance.toString(), name: player.name, username: account.name, isAuthenticated: true });
+      return send(res, 200, { ...state, balance: player.balance.toString(), name: player.name, playerId: player.id, username: account.name, isAuthenticated: true });
     }
     if (req.method === "POST" && url.pathname === "/api/auth/logout") {
       if (!validateOrigin(req)) return send(res, 403, { error: "Nguồn gửi yêu cầu không hợp lệ." });
@@ -333,7 +477,7 @@ const server = createServer(async (req, res) => {
         balance: 0n,
       }, false);
       const state = snapshot();
-      return send(res, 200, { ...state, balance: player.balance.toString(), name: player.name, username: null, isAuthenticated: false });
+      return send(res, 200, { ...state, balance: player.balance.toString(), name: player.name, playerId: player.id, username: null, isAuthenticated: false });
     }
     if (req.method === "GET" && staticFile(url.pathname, res)) return;
     return send(res, 404, { error: "Không tìm thấy nội dung." });
@@ -356,6 +500,8 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     for (const client of [...clients]) client.end();
     clients.clear();
+    for (const subscriptions of roomClients.values()) for (const client of subscriptions.keys()) client.end();
+    roomClients.clear();
     store.cleanupSessions();
     server.close(() => {
       store.close();

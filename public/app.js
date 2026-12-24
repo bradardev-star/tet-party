@@ -1,15 +1,19 @@
 const games = [
-  { name: "Tiến lên miền Nam", desc: "Bốn tay bài, một cuộc so tài thân tình.", players: "4 người", rooms: "Phòng đang chờ", symbol: "♠ ♥", art: "tienlen", live: false },
-  { name: "Xì dách", desc: "Rút thêm hay dừng lại? Cân nhắc từng lá.", players: "2–15 người", rooms: "Bàn mở", symbol: "21", art: "xidach", live: false },
-  { name: "Bầu cua", desc: "Đoán linh vật, chờ ba viên xúc xắc.", players: "2–10 người", rooms: "Phòng đang chờ", symbol: "BẦU · CUA", art: "baucua", live: false },
-  { name: "Lô tô", desc: "Mỗi con số được gọi, thêm một hồi hộp.", players: "2–20 người", rooms: "Hội đang vui", symbol: "68", art: "loto", live: false },
-  { name: "Ma sói", desc: "Đêm xuống, ai đang giấu thân phận?", players: "5–16 người", rooms: "Phòng đang chờ", symbol: "☾", art: "masoi", live: false },
-  { name: "Tài Xỉu Kiên – Phi", desc: "Phiên toàn máy chủ · mở vòng mỗi 30 giây.", players: "Đang trực tuyến", rooms: "Không cần phòng", symbol: "KIÊN / PHI", art: "kienphi", live: true },
+  { id: "tienlen", name: "Tiến lên miền Nam", desc: "Bốn tay bài, một cuộc so tài thân tình.", players: "4 người", rooms: "Phòng đang chờ", symbol: "♠ ♥", art: "tienlen", live: false },
+  { id: "xidach", name: "Xì dách", desc: "Rút thêm hay dừng lại? Cân nhắc từng lá.", players: "2–15 người", rooms: "Bàn mở", symbol: "21", art: "xidach", live: false },
+  { id: "baucua", name: "Bầu cua", desc: "Đoán linh vật, chờ ba viên xúc xắc.", players: "2–10 người", rooms: "Phòng đang chờ", symbol: "BẦU · CUA", art: "baucua", live: false },
+  { id: "loto", name: "Lô tô", desc: "Mỗi con số được gọi, thêm một hồi hộp.", players: "2–20 người", rooms: "Hội đang vui", symbol: "68", art: "loto", live: false },
+  { id: "masoi", name: "Ma sói", desc: "Đêm xuống, ai đang giấu thân phận?", players: "5–16 người", rooms: "Phòng đang chờ", symbol: "☾", art: "masoi", live: false },
+  { id: "kienphi", name: "Tài Xỉu Kiên – Phi", desc: "Phiên toàn máy chủ · mở vòng mỗi 30 giây.", players: "Đang trực tuyến", rooms: "Không cần phòng", symbol: "KIÊN / PHI", art: "kienphi", live: true },
 ];
 
 const $ = (selector) => document.querySelector(selector);
 const gameList = $("#game-list");
 let state = null;
+let selectedRoomGame = null;
+let currentRoom = null;
+let roomEvents = null;
+let selectedCards = new Set();
 let selectedSide = null;
 let selectedAmount = "100000";
 let lastResultRound = null;
@@ -29,7 +33,7 @@ function renderGames() {
         <p>${game.desc}</p>
       </div>
       <div class="game-stats"><strong>${game.players}</strong><span>${index === 5 && state ? `${state.online + state.bots} người trong sảnh` : game.rooms}</span></div>
-      <button class="game-action" ${game.live ? 'data-enter-game' : 'data-upcoming'}>${game.live ? "Vào bàn ↗" : "Xem game ↗"}</button>
+      <button class="game-action" ${game.live ? 'data-enter-game' : `data-room-game="${game.id}"`}>${game.live ? "Vào bàn ↗" : "Phòng chơi ↗"}</button>
     </article>
   `).join("");
 }
@@ -208,6 +212,213 @@ function setAuthTab(tab) {
   $("#register-error").textContent = "";
 }
 
+function openRooms(game) {
+  selectedRoomGame = game;
+  const gameInfo = games.find((entry) => entry.id === game);
+  $("#rooms-title").textContent = `Bàn ${gameInfo?.name ?? "trò chơi"}.`;
+  $("#rooms-description").textContent = "Tạo phòng hoặc tham gia phòng công khai đang chờ.";
+  $("#rooms-error").textContent = "";
+  $("#rooms-list").innerHTML = '<div class="transaction-empty">Đang tải phòng…</div>';
+  $("#rooms-dialog").showModal();
+  loadRooms();
+}
+
+async function loadRooms() {
+  try {
+    const response = await fetch(`/api/rooms?game=${encodeURIComponent(selectedRoomGame)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không tải được danh sách phòng.");
+    $("#rooms-list").innerHTML = data.rooms.length ? data.rooms.map((room) => `
+      <div class="room-list-row">
+        <span><strong class="room-list-title">${escapeHtml(room.title)}</strong><small class="room-list-info">${escapeHtml(room.host_name)} · ${room.player_count}/${room.maxPlayers} người · đang chờ</small></span>
+        <span class="room-code-chip">${escapeHtml(room.code)}</span>
+        <button class="room-join-button" data-join-room="${escapeHtml(room.code)}">Tham gia</button>
+      </div>`).join("") : '<div class="transaction-empty">Chưa có phòng công khai. Bạn có thể tạo bàn mới.</div>';
+  } catch (error) {
+    $("#rooms-list").innerHTML = `<div class="transaction-empty">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function createRoom(event) {
+  event.preventDefault();
+  const formElement = event.target;
+  const submit = formElement.querySelector('[type="submit"]');
+  const form = new FormData(formElement);
+  submit.disabled = true;
+  $("#rooms-error").textContent = "";
+  try {
+    const response = await fetch("/api/rooms", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game: selectedRoomGame, title: form.get("title"), visibility: form.get("visibility") }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không tạo được phòng.");
+    formElement.reset();
+    $("#rooms-dialog").close();
+    await enterRoom(data.room.code);
+  } catch (error) {
+    $("#rooms-error").textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function enterRoom(code) {
+  try {
+    let response = await fetch(`/api/rooms/${encodeURIComponent(code)}/join`, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+    let data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không tham gia được phòng.");
+    currentRoom = data.room;
+    if (data.playerId) state.playerId = data.playerId;
+    selectedCards.clear();
+    $("#room-dialog").showModal();
+    renderRoom(currentRoom);
+    roomEvents?.close();
+    roomEvents = new EventSource(`/api/rooms/${encodeURIComponent(code)}/events`);
+    roomEvents.addEventListener("room", (event) => {
+      try {
+        currentRoom = JSON.parse(event.data);
+        renderRoom(currentRoom);
+      } catch {
+        showToast("Dữ liệu phòng chưa hợp lệ.");
+      }
+    });
+    roomEvents.onerror = () => {
+      const status = $("#room-status");
+      if (status && currentRoom) status.textContent = `${currentRoom.status === "waiting" ? "Phòng chờ" : "Ván đang chơi"} · đang kết nối lại`;
+    };
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+function roomMemberName(id) {
+  return currentRoom?.players.find((player) => player.id === id)?.name ?? "Người chơi";
+}
+
+function renderRoom(room) {
+  const gameInfo = games.find((game) => game.id === room.game);
+  $("#room-code").textContent = room.code;
+  $("#room-title").textContent = room.title;
+  const statusText = room.status === "waiting" ? "ĐANG CHỜ" : room.status === "playing" ? "ĐANG TRONG VÁN" : "ĐÃ KẾT THÚC";
+  $("#room-status").textContent = `${gameInfo?.name ?? room.game} · ${room.players.length}/${room.limits.max} người · ${statusText}`;
+  $("#room-members").innerHTML = room.players.map((member) => `
+    <div class="room-member">
+      <span class="avatar">${escapeHtml(member.short)}</span>
+      <span class="room-member-meta"><strong>${escapeHtml(member.name)}</strong><small>${member.id === room.hostId ? "HOST" : member.ready ? "SẴN SÀNG" : "ĐANG CHỜ"}${member.isBot ? " · BOT" : ""}</small></span>
+    </div>`).join("") + Array.from({ length: Math.max(0, room.limits.min - room.players.length) }, () => '<div class="room-member"><span class="avatar">·</span><span class="room-member-meta"><strong>Ghế trống</strong><small>ĐANG CHỜ NGƯỜI CHƠI</small></span></div>').join("");
+  const own = room.players.find((member) => member.id === state?.playerId);
+  const controls = [];
+  if (room.status === "waiting") {
+    if (room.hostId !== state?.playerId) controls.push(`<button data-room-ready="${own?.ready ? "false" : "true"}">${own?.ready ? "Bỏ sẵn sàng" : "Sẵn sàng"}</button>`);
+    if (room.hostId === state?.playerId) {
+      const canStart = room.players.length >= room.limits.min && room.players.every((member) => member.ready);
+      controls.push(`<button data-room-start ${canStart ? "" : "disabled"}>Bắt đầu ván</button>`);
+    }
+    controls.push('<button class="room-leave" data-room-leave>Rời phòng</button>');
+  }
+  $("#room-controls").innerHTML = controls.join("");
+  $("#room-game-ui").classList.toggle("hidden", room.status === "waiting");
+  if (room.gameState) renderRoomGame(room);
+}
+
+function cardText(card) {
+  const suits = { S: "♠", C: "♣", D: "♦", H: "♥" };
+  return `${card.rank}${suits[card.suit]}`;
+}
+
+function roomGameAction(action) {
+  if (!currentRoom) return;
+  fetch(`/api/rooms/${encodeURIComponent(currentRoom.code)}/action`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(action),
+  }).then(async (response) => {
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Hành động không hợp lệ.");
+    currentRoom = data.room;
+    if (action.type === "play") selectedCards.clear();
+    renderRoom(currentRoom);
+  }).catch((error) => showToast(error.message));
+}
+
+async function roomCommand(operation, body = {}) {
+  if (!currentRoom) return;
+  try {
+    const response = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.code)}/${operation}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không thể cập nhật phòng.");
+    if (data.room) {
+      currentRoom = data.room;
+      renderRoom(currentRoom);
+    }
+    if (operation === "leave") $("#room-dialog").close();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+function renderRoomGame(room) {
+  const game = room.gameState;
+  const userId = state?.playerId;
+  const host = userId === room.hostId;
+  const container = $("#room-game-ui");
+  const actionButton = (type, label, attrs = "") => `<button class="game-action-button" data-game-action="${type}" ${attrs}>${label}</button>`;
+  let content = `<div class="room-game-heading"><span>${escapeHtml(game.phase.toUpperCase())}</span><span>${game.winner ? `KẾT THÚC · ${escapeHtml(roomMemberName(game.winner))}` : "TRẠNG THÁI DO MÁY CHỦ XÁC NHẬN"}</span></div>`;
+  if (game.game === "tienlen") {
+    const hand = game.hands[userId];
+    content += `<p class="game-panel-line">${game.currentPlayer === userId ? "Lượt của bạn" : `Đến lượt ${escapeHtml(roomMemberName(game.currentPlayer))}`} · Bài trên bàn: ${game.trick ? escapeHtml(roomMemberName(game.trick.playerId)) : "chưa có"}</p>`;
+    content += `<div class="game-hand">${Array.isArray(hand) ? hand.map((card, index) => `<button class="playing-card ${"HD".includes(card.suit) ? "red-suit" : ""} ${selectedCards.has(index) ? "selected" : ""}" data-card="${index}">${cardText(card)}</button>`).join("") : "Bài riêng"}</div>`;
+    if (game.currentPlayer === userId && game.phase !== "finished") {
+      content += `<div class="game-options">${actionButton("play", `Đánh ${selectedCards.size || ""}`, selectedCards.size ? "" : "disabled")}${game.trick ? actionButton("pass", "Bỏ lượt") : ""}</div>`;
+    }
+  } else if (game.game === "xidach") {
+    const hand = game.hands[userId];
+    content += `<p class="game-panel-line">Bài của bạn: ${Array.isArray(hand) ? `${hand.map(cardText).join(" · ")} · ${game.scores?.[userId] ?? ""} điểm` : "đang chia bài"}${game.phase === "finished" ? ` · ${game.outcomes[userId]}` : ""}</p>`;
+    content += game.players.map((id) => `<span class="loto-cell">${escapeHtml(roomMemberName(id))}<br>${Array.isArray(game.hands[id]) ? (game.phase === "finished" ? game.scores[id] : game.hands[id].length) : game.hands[id].count}</span>`).join("");
+    if (game.phase === "playing" && !game.stood.includes(userId)) content += `<div class="game-options">${actionButton("hit", "Rút bài")}${actionButton("stand", "Dừng")}</div>`;
+  } else if (game.game === "baucua") {
+    const animals = ["bầu", "cua", "tôm", "cá", "gà", "nai"];
+    content += `<p class="game-panel-line">${game.phase === "revealed" ? `Kết quả: ${game.dice.join(" · ")}` : "Mỗi người chọn một linh vật. Host mở kết quả."}</p>`;
+    if (game.phase === "betting") content += `<div class="game-options">${animals.map((animal) => `<button class="game-option ${game.myPrediction === animal ? "selected" : ""}" data-predict="${animal}">${animal}</button>`).join("")}${host && game.predictionCount === room.players.length ? actionButton("roll", "Mở kết quả") : ""}</div>`;
+    if (game.phase === "revealed" && host) content += `<div class="game-options">${actionButton("next", "Vòng tiếp theo")}</div>`;
+  } else if (game.game === "loto") {
+    const ticket = game.tickets[userId] ?? [];
+    const flat = ticket.flat();
+    content += `<p class="game-panel-line">Số vừa gọi: ${game.current ?? "—"} · Đã gọi ${game.called.length}/90</p>`;
+    content += `<div class="loto-board">${flat.map((number) => `<span class="loto-cell ${game.called.includes(number) ? "called" : ""}">${number}</span>`).join("")}</div>`;
+    content += `<p class="game-panel-line">Lịch sử: ${game.called.slice(-20).join(" · ")}</p>`;
+    if (host && game.phase === "calling") content += actionButton("call", "Gọi số tiếp theo");
+    if (game.phase === "calling") content += actionButton("claim", "Báo hoàn thành");
+  } else if (game.game === "masoi") {
+    const alive = game.players.filter((id) => game.alive[id]);
+    const moderator = alive[0];
+    content += `<p class="game-panel-line">Vai trò của bạn: <strong>${escapeHtml(game.role ?? "đang tải")}</strong> · Vòng ${game.round}${game.inspection !== undefined ? ` · Kết quả soi: ${game.inspection ? "có Sói" : "không phải Sói"}` : ""}</p>`;
+    content += `<div class="room-members">${game.players.map((id) => `<span class="loto-cell">${escapeHtml(roomMemberName(id))}<br>${game.alive[id] ? "CÒN SỐNG" : "ĐÃ BỊ LOẠI"}</span>`).join("")}</div>`;
+    if (game.phase === "night") {
+      const roleActions = { wolf: ["kill", "Chọn mục tiêu"], seer: ["inspect", "Soi người chơi"], guard: ["protect", "Bảo vệ"], witch: ["poison", "Dùng độc"] };
+      const roleAction = roleActions[game.role];
+      if (roleAction) content += `<div class="game-options">${alive.filter((id) => id !== userId && (game.role !== "wolf" || !game.teammates?.includes(id))).map((id) => actionButton(`${roleAction[0]}:${id}`, `${roleAction[1]} · ${escapeHtml(roomMemberName(id))}`)).join("")}${game.role === "witch" ? actionButton("heal", "Dùng thuốc cứu", game.myPotions?.heal ? "" : "disabled") : ""}</div>`;
+      if (userId === moderator) content += `<div class="game-options">${actionButton("resolveNight", "Kết thúc đêm")}</div>`;
+    }
+    if (game.phase === "day") {
+      content += `<div class="game-options">${alive.filter((id) => id !== userId).map((id) => actionButton(`vote:${id}`, `Bỏ phiếu · ${escapeHtml(roomMemberName(id))}`)).join("")}${userId === moderator ? actionButton("resolveVote", "Chốt biểu quyết") : ""}</div>`;
+    }
+  }
+  container.innerHTML = content;
+}
+
 async function submitAuth(form, mode) {
   const submit = form.querySelector('[type="submit"]');
   const errorNode = $(`#${mode}-error`);
@@ -284,7 +495,29 @@ document.addEventListener("click", (event) => {
   const target = event.target.closest("button");
   if (!target) return;
   if (target.hasAttribute("data-enter-game")) enterGame();
-  if (target.hasAttribute("data-upcoming")) showToast("Trò chơi này sẽ mở sau khi hoàn thiện luật và phòng multiplayer.");
+  if (target.dataset.roomGame) openRooms(target.dataset.roomGame);
+  if (target.dataset.joinRoom) enterRoom(target.dataset.joinRoom);
+  if (target.dataset.roomReady) roomCommand("ready", { ready: target.dataset.roomReady === "true" });
+  if (target.hasAttribute("data-room-start")) roomCommand("start");
+  if (target.hasAttribute("data-room-leave")) roomCommand("leave");
+  if (target.dataset.card !== undefined) {
+    const index = Number(target.dataset.card);
+    if (selectedCards.has(index)) selectedCards.delete(index);
+    else selectedCards.add(index);
+    if (currentRoom) renderRoom(currentRoom);
+  }
+  if (target.dataset.predict) roomGameAction({ type: "predict", animal: target.dataset.predict });
+  if (target.dataset.gameAction) {
+    const [type, targetId] = target.dataset.gameAction.split(":");
+    if (type === "play") {
+      const hand = currentRoom?.gameState?.hands?.[state?.playerId];
+      if (Array.isArray(hand)) roomGameAction({ type, cards: [...selectedCards].map((index) => hand[index]).filter(Boolean) });
+    } else if (targetId) {
+      roomGameAction({ type, target: targetId });
+    } else {
+      roomGameAction({ type });
+    }
+  }
   if (target.dataset.side) selectSide(target.dataset.side);
   if (target.dataset.amount) {
     selectedAmount = target.dataset.amount;
@@ -305,6 +538,8 @@ document.addEventListener("click", (event) => {
   }
   if (target.id === "auth-close") $("#auth-dialog").close();
   if (target.id === "history-close") $("#history-dialog").close();
+  if (target.id === "rooms-close") $("#rooms-dialog").close();
+  if (target.id === "room-close") $("#room-dialog").close();
   if (target.dataset.authTab) setAuthTab(target.dataset.authTab);
   if (target.id === "logout-button") {
     fetch("/api/auth/logout", {
@@ -331,6 +566,17 @@ document.addEventListener("submit", (event) => {
     event.preventDefault();
     submitAuth(event.target, event.target.id === "login-form" ? "login" : "register");
   }
+  if (event.target.id === "room-create-form") createRoom(event);
+  if (event.target.id === "room-code-form") {
+    event.preventDefault();
+    const code = new FormData(event.target).get("code");
+    enterRoom(String(code).toUpperCase());
+  }
+});
+
+$("#room-dialog").addEventListener("close", () => {
+  roomEvents?.close();
+  roomEvents = null;
 });
 
 $("#custom-amount").addEventListener("input", () => {

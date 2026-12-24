@@ -1,6 +1,6 @@
 # TẾT PARTY
 
-Sảnh trò chơi Tết Việt, ưu tiên trình duyệt desktop và mobile. Hiện repository có một vertical slice chạy được cho phiên **Kiên – Phi**; các trò còn lại đang được liệt kê rõ là chưa mở, không dùng gameplay giả để tạo cảm giác đã hoàn thiện.
+Sảnh trò chơi Tết Việt, ưu tiên trình duyệt desktop và mobile. Phiên **Kiên – Phi** có thể chơi trực tuyến theo vòng; năm trò còn lại có nền tảng phòng multiplayer và luật cơ bản, nhưng chưa phải game production hoàn thiện.
 
 ## Chạy tại máy
 
@@ -24,13 +24,15 @@ npm run dev
 - SQLite lưu tài khoản, phiên đã hash, số dư, lịch sử giao dịch và kết quả vòng; cập nhật số dư trong transaction chống âm và chuyển dữ liệu khách cũ từ `data/state.json`.
 - Cược đang mở được ghi trong SQLite cùng lúc trừ điểm; nếu server dừng giữa vòng, điểm chưa xử lý được tự động hoàn lại khi khởi động lại.
 - Màn hình chơi toàn khung, bàn xúc xắc CSS 3D, hiệu ứng mở chén, lịch sử, tổng điểm hai cửa, tùy chọn giảm chuyển động và bố cục mobile.
+- Tạo phòng công khai/riêng tư, vào bằng mã, danh sách phòng, ghế có giới hạn, sẵn sàng, quyền Host và cập nhật phòng qua SSE; trạng thái phòng/ván được lưu trong SQLite.
+- Có engine và giao diện cơ bản cho Tiến lên, Xì dách, Bầu cua, Lô tô và Ma sói; dữ liệu bài, vé, dự đoán và vai trò được lọc theo người xem ở máy chủ.
 
 **Đồng là điểm ảo trong trò chơi, không nạp/rút, mua bán, chuyển nhượng hay quy đổi tiền thật.** Không có thanh toán hoặc phần thưởng tiền thật.
 
 ## Giới hạn vận hành hiện tại
 
-Đây là bản nền single-process để phát triển, không phải cấu hình production có khả năng chịu tải đã được đo. SQLite là file local; phiên online và vòng đang chơi nằm trong bộ nhớ tiến trình, nên chưa dùng đa instance được. Cược chưa xử lý được hoàn lại khi restart. Chưa có PostgreSQL/Redis dùng chung, quản trị, phòng host, chat, bạn bè hay reconnect trận. Dùng một máy chạy thử được; triển khai nhiều máy chủ cần chuyển sang database và pub/sub dùng chung, kèm đo tải/bảo mật.
+Đây là bản nền single-process để phát triển, không phải cấu hình production có khả năng chịu tải đã được đo. SQLite là file local; phiên online và vòng Kiên–Phi nằm trong bộ nhớ tiến trình, nên chưa dùng đa instance được. Cược chưa xử lý được hoàn lại khi restart. Các trò phòng chưa có cược/settlement, bot, chat, reconnect, spectator, join giữa trận, bạn bè hay timer tự động cho Ma sói. Chưa có PostgreSQL/Redis dùng chung hoặc quản trị. Triển khai nhiều máy chủ cần chuyển sang database và pub/sub dùng chung, kèm đo tải/bảo mật.
 
 ## Tiến độ
 
-Xem [PLAN.md](PLAN.md) để biết phần nào đã chạy, phần nào chưa có. Không có GLTF/model game tải ngoài; bàn và xúc xắc hiện dựng bằng CSS. Các game phòng, luật game khác và Admin chưa được triển khai.
+Xem [PLAN.md](PLAN.md) để biết phần nào đã chạy và giới hạn còn lại. Không có GLTF/model game tải ngoài; bàn và xúc xắc hiện dựng bằng CSS. Engine game phòng mới là luật cơ bản, chưa xác nhận đầy đủ các biến thể luật thực tế.

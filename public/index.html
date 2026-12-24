@@ -153,6 +153,33 @@
       <div class="transaction-list" id="transaction-list"><div class="transaction-empty">Đang tải lịch sử…</div></div>
       <div class="auth-footnote">ĐỒNG (Đ) LÀ ĐIỂM ẢO · KHÔNG CÓ GIÁ TRỊ TIỀN THẬT</div>
     </dialog>
+    <dialog class="auth-dialog rooms-dialog" id="rooms-dialog" aria-labelledby="rooms-title">
+      <button class="auth-close" id="rooms-close" type="button" aria-label="Đóng">×</button>
+      <div class="auth-kicker"><span class="eyebrow-line"></span> TẾT PARTY · PHÒNG MULTIPLAYER</div>
+      <h2 id="rooms-title">Chọn một bàn.</h2>
+      <p class="auth-intro" id="rooms-description">Tạo phòng hoặc tham gia phòng công khai đang chờ.</p>
+      <div class="rooms-list" id="rooms-list"></div>
+      <form class="room-code-form" id="room-code-form">
+        <label>Mã phòng<input name="code" maxlength="6" minlength="6" pattern="[A-HJ-NP-Z2-9]{6}" placeholder="NHẬP MÃ" required /></label>
+        <button class="room-join-button" type="submit">Vào bằng mã</button>
+      </form>
+      <form class="room-create-form" id="room-create-form">
+        <label>Tên phòng<input name="title" maxlength="32" placeholder="Ví dụ: Hội bạn thân" /></label>
+        <label>Phòng<select name="visibility"><option value="public">Công khai</option><option value="private">Riêng tư · chỉ vào bằng mã</option></select></label>
+        <button class="auth-submit" type="submit">Tạo phòng mới <span>↗</span></button>
+        <div class="auth-error" id="rooms-error" role="status"></div>
+      </form>
+      <div class="auth-footnote">PHÒNG HIỆN LƯU TRÊN MÁY CHỦ ĐƠN · CHƯA HỖ TRỢ SERVER PHÂN TÁN</div>
+    </dialog>
+    <dialog class="auth-dialog room-dialog" id="room-dialog" aria-labelledby="room-title">
+      <button class="auth-close" id="room-close" type="button" aria-label="Đóng">×</button>
+      <div class="auth-kicker"><span class="eyebrow-line"></span> PHÒNG <span id="room-code">------</span></div>
+      <h2 id="room-title">Phòng đang tải…</h2>
+      <p class="auth-intro" id="room-status">Đang kết nối tới phòng.</p>
+      <div class="room-members" id="room-members"></div>
+      <div class="room-controls" id="room-controls"></div>
+      <section class="room-game-ui hidden" id="room-game-ui"></section>
+    </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

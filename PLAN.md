@@ -19,14 +19,15 @@ Trạng thái: `[x]` hoàn thành và kiểm tra, `[~]` có nền tảng nhưng 
    - [x] Chuyển dữ liệu người chơi/lịch sử từ `data/state.json` nếu có
    - [ ] PostgreSQL production, thu hồi mọi phiên thiết bị, đặt lại mật khẩu, idempotency key dùng được đa instance
 4. **Phòng multiplayer**
-   - [ ] Tạo/tham gia phòng, mã/link mời, quyền Host, khóa ghế, chat, reconnect, khán giả
+   - [~] Tạo/tham gia phòng công khai hoặc bằng mã, quyền Host, ghế giới hạn, sẵn sàng, SSE và lưu trạng thái SQLite trên một tiến trình
+   - [ ] Link mời, chat, reconnect sau khi rời, khán giả và tham gia giữa trận
    - [ ] Bạn bè và lời mời
 5. **Năm game phòng**
-   - [ ] Tiến lên miền Nam (4 người)
-   - [ ] Xì dách (2–15 người)
-   - [ ] Bầu cua (2–10 người)
-   - [ ] Lô tô (2–20 người)
-   - [ ] Ma sói (5–16 người)
+   - [~] Tiến lên miền Nam (4 người): chia bài, lượt, bộ bài cơ bản; cần hoàn thiện/đối soát các biến thể luật
+   - [~] Xì dách (2–15 người): rút/dừng, nhà cái và tính điểm cơ bản; chưa có cược hoặc các luật phụ
+   - [~] Bầu cua (2–10 người): chọn linh vật và Host mở kết quả server-side; chưa có vòng tự động/timer
+   - [~] Lô tô (2–20 người): vé riêng, gọi số và báo hàng; chưa có bot gọi tự động
+   - [~] Ma sói (5–16 người): vai trò bí mật, hành động đêm và biểu quyết; chuyển pha còn do Host điều khiển
 6. **Quản trị và vận hành**
    - [ ] Admin phân quyền server-side, nhật ký, quản lý người chơi/phòng
    - [ ] Database và pub/sub dùng chung trước khi chạy đa instance
@@ -38,3 +39,4 @@ Trạng thái: `[x]` hoàn thành và kiểm tra, `[~]` có nền tảng nhưng 
 - Kết quả Kiên–Phi do server sinh; client chỉ trình chiếu.
 - Kết quả tổng 11–17 là Kiên/Tài; 4–10 là Phi/Xỉu. Bộ ba hoàn lại điểm đã chọn.
 - Không dùng hoa rơi liên tục, không hiển thị “Chúc Mừng Năm Mới” ở giao diện chính, không dùng emoji trong tên game.
+- Các trò trong phòng hiện dùng điểm để hiển thị trạng thái nhưng chưa đặt cược/settle ví.

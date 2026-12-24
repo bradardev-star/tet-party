@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { settleBet } from "./game.mjs";
+import { ROOM_GAMES } from "./room-games.mjs";
 
 const PASSWORD_BYTES = 64;
 const PASSWORD_SALT_BYTES = 16;
@@ -99,7 +100,34 @@ export class Store {
         outcome TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS game_rooms (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        game TEXT NOT NULL,
+        title TEXT NOT NULL,
+        host_id TEXT NOT NULL REFERENCES players(id),
+        status TEXT NOT NULL CHECK (status IN ('waiting', 'playing', 'finished')),
+        visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+        game_state TEXT,
+        game_version INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS game_rooms_list_idx ON game_rooms(game, status, visibility, created_at DESC);
+      CREATE TABLE IF NOT EXISTS room_players (
+        room_id TEXT NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,
+        player_id TEXT NOT NULL REFERENCES players(id),
+        seat INTEGER NOT NULL,
+        ready INTEGER NOT NULL DEFAULT 0,
+        joined_at TEXT NOT NULL,
+        PRIMARY KEY (room_id, player_id),
+        UNIQUE (room_id, seat)
+      );
+      CREATE INDEX IF NOT EXISTS room_players_player_idx ON room_players(player_id);
     `);
+    const roomColumns = this.db.prepare("PRAGMA table_info(game_rooms)").all();
+    if (!roomColumns.some((column) => column.name === "game_version")) {
+      this.db.exec("ALTER TABLE game_rooms ADD COLUMN game_version INTEGER NOT NULL DEFAULT 0");
+    }
     this.statements = {
       getPlayer: this.db.prepare("SELECT id, name, short, balance, is_bot FROM players WHERE id = ?"),
       getSession: this.db.prepare("SELECT player_id FROM sessions WHERE token_hash = ? AND expires_at > ?"),
@@ -135,6 +163,192 @@ export class Store {
     const row = this.statements.getPlayer.get(id);
     if (!row) return null;
     return { ...row, balance: BigInt(row.balance), isBot: Boolean(row.is_bot) };
+  }
+
+  createRoom({ id, code, game, title, hostId, visibility }) {
+    const limits = ROOM_GAMES[game];
+    if (!limits) throw new Error("Trò chơi không được hỗ trợ.");
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare(`
+        INSERT INTO game_rooms(id, code, game, title, host_id, status, visibility, created_at)
+        VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)
+      `).run(id, code, game, title, hostId, visibility, new Date().toISOString());
+      this.db.prepare(`
+        INSERT INTO room_players(room_id, player_id, seat, ready, joined_at)
+        VALUES (?, ?, 0, 1, ?)
+      `).run(id, hostId, new Date().toISOString());
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    return this.roomById(id);
+  }
+
+  roomById(id) {
+    const room = this.db.prepare(`
+      SELECT id, code, game, title, host_id, status, visibility, game_state, game_version, created_at
+      FROM game_rooms WHERE id = ?
+    `).get(id);
+    if (!room) return null;
+    return { ...room, gameVersion: room.game_version, gameState: room.game_state ? JSON.parse(room.game_state) : null, players: this.roomPlayers(id) };
+  }
+
+  roomByCode(code) {
+    const room = this.db.prepare("SELECT id FROM game_rooms WHERE code = ?").get(code.toUpperCase());
+    return room ? this.roomById(room.id) : null;
+  }
+
+  roomForPlayer(roomId, playerId) {
+    return this.db.prepare(`
+      SELECT rp.seat, rp.ready, rp.joined_at, p.name, p.short, p.is_bot
+      FROM room_players rp JOIN players p ON p.id = rp.player_id
+      WHERE rp.room_id = ? AND rp.player_id = ?
+    `).get(roomId, playerId) ?? null;
+  }
+
+  roomPlayers(roomId) {
+    return this.db.prepare(`
+      SELECT rp.player_id AS id, p.name, p.short, p.is_bot AS isBot, rp.seat, rp.ready
+      FROM room_players rp JOIN players p ON p.id = rp.player_id
+      WHERE rp.room_id = ? ORDER BY rp.seat
+    `).all(roomId).map((player) => ({ ...player, isBot: Boolean(player.isBot), ready: Boolean(player.ready) }));
+  }
+
+  listRooms(game) {
+    return this.db.prepare(`
+      SELECT r.id, r.code, r.game, r.title, r.host_id, host.name AS host_name,
+        r.status, r.visibility, r.created_at, COUNT(rp.player_id) AS player_count
+      FROM game_rooms r
+      JOIN players host ON host.id = r.host_id
+      JOIN room_players rp ON rp.room_id = r.id
+      WHERE r.game = ? AND r.visibility = 'public' AND r.status = 'waiting'
+      GROUP BY r.id ORDER BY r.created_at DESC LIMIT 50
+    `).all(game).map((room) => ({
+      ...room,
+      minPlayers: ROOM_GAMES[room.game].min,
+      maxPlayers: ROOM_GAMES[room.game].max,
+    }));
+  }
+
+  joinRoom(roomId, playerId) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const room = this.db.prepare("SELECT game, status FROM game_rooms WHERE id = ?").get(roomId);
+      if (!room) {
+        this.db.exec("ROLLBACK");
+        return { error: "Không tìm thấy phòng." };
+      }
+      const existing = this.roomForPlayer(roomId, playerId);
+      if (existing) {
+        this.db.exec("COMMIT");
+        return { room: this.roomById(roomId), alreadyJoined: true };
+      }
+      if (room.status !== "waiting") {
+        this.db.exec("ROLLBACK");
+        return { error: "Ván đã bắt đầu, không thể tham gia ghế chơi." };
+      }
+      const max = ROOM_GAMES[room.game].max;
+      const occupied = this.db.prepare("SELECT seat FROM room_players WHERE room_id = ? ORDER BY seat").all(roomId);
+      if (occupied.length >= max) {
+        this.db.exec("ROLLBACK");
+        return { error: "Phòng đã đủ người." };
+      }
+      const used = new Set(occupied.map((entry) => entry.seat));
+      let seat = 0;
+      while (used.has(seat)) seat += 1;
+      this.db.prepare(`
+        INSERT INTO room_players(room_id, player_id, seat, ready, joined_at) VALUES (?, ?, ?, 0, ?)
+      `).run(roomId, playerId, seat, new Date().toISOString());
+      this.db.exec("COMMIT");
+      return { room: this.roomById(roomId), alreadyJoined: false };
+    } catch (error) {
+      try { this.db.exec("ROLLBACK"); } catch {}
+      throw error;
+    }
+  }
+
+  setRoomReady(roomId, playerId, ready) {
+    const room = this.db.prepare("SELECT status FROM game_rooms WHERE id = ?").get(roomId);
+    if (!room) return { error: "Không tìm thấy phòng." };
+    if (room.status !== "waiting") return { error: "Phòng không còn ở trạng thái chờ." };
+    const result = this.db.prepare("UPDATE room_players SET ready = ? WHERE room_id = ? AND player_id = ?")
+      .run(ready ? 1 : 0, roomId, playerId);
+    if (!result.changes) return { error: "Bạn chưa tham gia phòng." };
+    return { room: this.roomById(roomId) };
+  }
+
+  startRoom(roomId, playerId, gameState) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const room = this.db.prepare("SELECT game, host_id, status FROM game_rooms WHERE id = ?").get(roomId);
+      if (!room) {
+        this.db.exec("ROLLBACK");
+        return { error: "Không tìm thấy phòng." };
+      }
+      if (room.host_id !== playerId) {
+        this.db.exec("ROLLBACK");
+        return { error: "Chỉ Host mới được bắt đầu ván." };
+      }
+      if (room.status !== "waiting") {
+        this.db.exec("ROLLBACK");
+        return { error: "Ván đã bắt đầu." };
+      }
+      const players = this.roomPlayers(roomId);
+      const limits = ROOM_GAMES[room.game];
+      if (players.length < limits.min || players.length > limits.max) {
+        this.db.exec("ROLLBACK");
+        return { error: `Cần từ ${limits.min} đến ${limits.max} người để bắt đầu.` };
+      }
+      if (players.some((player) => !player.ready)) {
+        this.db.exec("ROLLBACK");
+        return { error: "Tất cả người chơi cần sẵn sàng trước khi bắt đầu." };
+      }
+      this.db.prepare("UPDATE game_rooms SET status = 'playing', game_state = ?, game_version = game_version + 1 WHERE id = ?")
+        .run(JSON.stringify(gameState), roomId);
+      this.db.exec("COMMIT");
+      return { room: this.roomById(roomId) };
+    } catch (error) {
+      try { this.db.exec("ROLLBACK"); } catch {}
+      throw error;
+    }
+  }
+
+  updateRoomGame(roomId, expectedStatus, expectedVersion, gameState, status = expectedStatus) {
+    const result = this.db.prepare("UPDATE game_rooms SET game_state = ?, status = ?, game_version = game_version + 1 WHERE id = ? AND status = ? AND game_version = ?")
+      .run(JSON.stringify(gameState), status, roomId, expectedStatus, expectedVersion);
+    return result.changes > 0;
+  }
+
+  leaveRoom(roomId, playerId) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const room = this.db.prepare("SELECT host_id, status FROM game_rooms WHERE id = ?").get(roomId);
+      if (!room) {
+        this.db.exec("ROLLBACK");
+        return { error: "Không tìm thấy phòng." };
+      }
+      if (room.status === "playing") {
+        this.db.exec("ROLLBACK");
+        return { error: "Không thể rời ghế khi ván đang diễn ra." };
+      }
+      this.db.prepare("DELETE FROM room_players WHERE room_id = ? AND player_id = ?").run(roomId, playerId);
+      const remaining = this.roomPlayers(roomId);
+      if (!remaining.length) {
+        this.db.prepare("DELETE FROM game_rooms WHERE id = ?").run(roomId);
+        this.db.exec("COMMIT");
+        return { closed: true };
+      }
+      if (room.host_id === playerId) {
+        this.db.prepare("UPDATE game_rooms SET host_id = ? WHERE id = ?").run(remaining[0].id, roomId);
+      }
+      this.db.exec("COMMIT");
+      return { room: this.roomById(roomId) };
+    } catch (error) {
+      try { this.db.exec("ROLLBACK"); } catch {}
+      throw error;
+    }
   }
 
   listBots() {
